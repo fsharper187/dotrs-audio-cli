@@ -1,0 +1,18 @@
+[package]
+name = "dotrs-audio-cli-test-suite"
+version = "0.1.0"
+edition = "2024"
+license-file = "../../LICENSE"
+
+[[bin]]
+name = "dotrs-audio-cli-test-suite"
+path = "src/main.rs"
+harness = false
+test = false
+doctest = false
+bench = false
+
+[dependencies]
+dotrs = { path = "../../../dotrs/crates/dotrs", default-features = false, features = ["standalone-runtime", "fs"] }
+dotrs-audio = { path = "../../../dotrs-audio/crates/dotrs-audio", default-features = false, features = ["fs", "all-codecs"] }
+dotrs-audio-cli-core = { path = "../../crates/dotrs-audio-cli-core", default-features = false }
