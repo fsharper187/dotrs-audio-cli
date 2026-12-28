@@ -95,7 +95,7 @@ impl BackendSettings {
             win_share_mode: ShareMode::Shared,
             win_exclusive_fallback: true,
             linux_policy: LinuxBackendPolicy::PulseThenAlsa,
-            buffer_frames: 2_048,
+            buffer_frames: 4_096,
             fallback_policy: DeviceFallbackPolicy::FallbackToNull,
         }
     }

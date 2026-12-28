@@ -397,6 +397,23 @@ pub fn run_engine_worker(
     meter: Arc<SharedMeterState>,
     capture_out: Arc<MemoryOutputCapture>,
 ) {
+    // 外部ドライブ等のファイル読込中に WASAPI が空バッファで走り始めるのを防ぐため BGM を先に開く
+    let initial_bgm = match config.initial_bgm.as_ref() {
+        Some(spec) => match BgmSource::open(spec, config.master, &config.quota) {
+            Ok(mut src) => {
+                if let Err(err) = src.set_tempo(clamp_tempo(config.initial_tempo)) {
+                    telemetry.set_error(format!("BGM テンポ設定失敗: {err}"));
+                }
+                Some(src)
+            }
+            Err(err) => {
+                telemetry.set_error(format!("BGM ロード失敗: {err}"));
+                None
+            }
+        },
+        None => None,
+    };
+
     let mut stream = if config.file_only {
         None
     } else {
@@ -504,23 +521,11 @@ pub fn run_engine_worker(
         paused: false,
         stop: false,
         total_written_frames: 0,
-        bgm: None,
+        bgm: initial_bgm,
         capture: capture_bus,
         synth,
         recorder: initial_recorder,
     };
-
-    if let Some(spec) = config.initial_bgm.as_ref() {
-        match BgmSource::open(spec, config.master, &config.quota) {
-            Ok(mut src) => {
-                if let Err(err) = src.set_tempo(state.tempo) {
-                    telemetry.set_error(format!("BGM テンポ設定失敗: {err}"));
-                }
-                state.bgm = Some(src);
-            }
-            Err(err) => telemetry.set_error(format!("BGM ロード失敗: {err}")),
-        }
-    }
 
     publish_bgm_telemetry(state.bgm.as_ref(), &telemetry);
     publish_capture_telemetry(&state, &telemetry);
@@ -688,7 +693,17 @@ pub fn run_engine_worker(
         publish_bgm_telemetry(state.bgm.as_ref(), &telemetry);
         publish_capture_telemetry(&state, &telemetry);
         telemetry.update_synth_stats(state.synth.active_voice_count());
-        sleep_ms(1);
+        let is_hardware = stream
+            .as_ref()
+            .is_some_and(|s| s.active_target() == OutputTarget::Hardware);
+        if is_hardware {
+            // 実機出力時は空きがある限り休止せず連続充填し、先頭の空き判定で休止する
+            if written == 0 {
+                sleep_ms(2);
+            }
+        } else {
+            sleep_ms(1);
+        }
     }
 
     let _ = finalize_active_recorder(&mut state, &telemetry, &meter);

@@ -109,6 +109,10 @@ const TEST_CASES: &[(&str, TestFn)] = &[
         test_engine_bgm::test_engine_backend_two_layer_options,
     ),
     (
+        "既定バッファ 4096 およびコロブチカ 4ch スクリプト検証",
+        test_engine_bgm::test_default_hardware_buffer_and_korobeiniki_script,
+    ),
+    (
         "模擬マイク mic off/on ライブ切替・64f 脱クリック混入検証",
         test_engine_mix::test_engine_mic_live_toggle_mix,
     ),

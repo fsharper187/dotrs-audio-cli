@@ -113,7 +113,7 @@ impl SessionSettings {
             output,
             sample_rate: 48_000,
             channels: 2,
-            buffer_frames: 1_024,
+            buffer_frames: 4_096,
             drive_mode: DriveMode::EventAsync,
             win_share_mode: ShareMode::Shared,
             linux_policy: LinuxBackendPolicy::PulseThenAlsa,

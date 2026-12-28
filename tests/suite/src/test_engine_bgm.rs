@@ -13,6 +13,7 @@ use dotrs_audio::codec::{
 use dotrs_audio::{AudioQuota, DeviceFallbackPolicy, DriveMode, LinuxBackendPolicy, ShareMode};
 use dotrs_audio_cli_core::engine::{BackendSettings, MasterFormat};
 use dotrs_audio_cli_core::shell::{BufferOutput, CliSession};
+use dotrs_audio_cli_core::synth_edit::{SynthProject, parse_mnemonic_script, render_project_mixed};
 
 fn check_true(cond: bool, msg: &str) -> Result<(), String> {
     if cond { Ok(()) } else { Err(String::from(msg)) }
@@ -314,6 +315,56 @@ pub fn test_engine_backend_two_layer_options() -> Result<(), String> {
             && opts.buffer_frames() == 1_024
             && opts.fallback_policy() == DeviceFallbackPolicy::FallbackToNull,
         "AudioOutputOptions への 2 層反映不一致",
+    )?;
+    Ok(())
+}
+
+pub fn test_default_hardware_buffer_and_korobeiniki_script() -> Result<(), String> {
+    let backend = BackendSettings::new();
+    let session = CliSession::new(false);
+    check_true(
+        backend.buffer_frames == 4_096 && session.settings().buffer_frames == 4_096,
+        &format!(
+            "既定 buffer_frames が 4096 ではありません: backend={} session={}",
+            backend.buffer_frames,
+            session.settings().buffer_frames
+        ),
+    )?;
+
+    let script = include_str!("../../../examples/korobeiniki_synth.txt");
+    let mut project = SynthProject::new();
+    let saw_end = parse_mnemonic_script(script, &mut project)
+        .map_err(|e| format!("korobeiniki_synth.txt パース失敗: {e}"))?;
+    check_true(saw_end, "korobeiniki_synth.txt に END: がありません")?;
+    check_true(
+        project.voices.len() == 4,
+        &format!("ボイス数が 4 ではありません: {}", project.voices.len()),
+    )?;
+
+    let quota = AudioQuota::new();
+    let clip = render_project_mixed(&project, &quota)
+        .map_err(|e| format!("korobeiniki_synth.txt レンダリング失敗: {e}"))?;
+    check_true(
+        (1_800_000..=1_900_000).contains(&clip.frames),
+        &format!(
+            "想定 24 小節フレーム範囲 (1800000..=1900000) 外です: frames={}",
+            clip.frames
+        ),
+    )?;
+
+    let mut peak = 0.0f32;
+    for &s in &clip.samples {
+        if !s.is_finite() || !(-1.0f32..=1.0f32).contains(&s) {
+            return Err(format!("不正サンプル値を検出しました: {s}"));
+        }
+        let a = s.abs();
+        if a > peak {
+            peak = a;
+        }
+    }
+    check_true(
+        peak > 0.1f32,
+        &format!("出力ピークが小さすぎます: peak={peak}"),
     )?;
     Ok(())
 }

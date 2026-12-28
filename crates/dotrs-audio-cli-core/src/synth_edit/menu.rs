@@ -1,7 +1,9 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use dotrs::System::Diagnostics::Stopwatch;
 use dotrs::System::IO::{Directory, File, Path};
+use dotrs::System::Threading::sleep_ms;
 use dotrs_audio::codec::write_smf_file_with_quota;
 use dotrs_audio::{AudioOutputOptions, AudioOutputStream, AudioQuota, OutputTarget};
 
@@ -267,6 +269,7 @@ fn preview_clip(clip: &RenderedClip, headless: bool) -> CliResult<()> {
     let mut opts = AudioOutputOptions::new()
         .with_sample_rate(clip.sample_rate)
         .with_channels(clip.channels)
+        .with_buffer_frames(4_096)
         .with_target(target);
     if headless {
         opts = opts.with_simulated_device_format(clip.sample_rate, clip.channels);
@@ -286,9 +289,22 @@ fn preview_clip(clip: &RenderedClip, headless: bool) -> CliResult<()> {
             let _ = stream.pump_device_frames(written)?;
         }
         if written == 0 {
+            if stream.active_target() == OutputTarget::Hardware {
+                sleep_ms(2);
+                continue;
+            }
             break;
         }
         offset = offset.saturating_add(written.saturating_mul(ch));
+    }
+    if stream.active_target() == OutputTarget::Hardware {
+        let clip_ms =
+            ((clip.frames as u64).saturating_mul(1_000)) / u64::from(clip.sample_rate.max(1));
+        let max_wait_ms = clip_ms.saturating_add(2_000) as i64;
+        let sw = Stopwatch::start_new();
+        while stream.buffered_frames() > 0 && sw.elapsed_millis() < max_wait_ms {
+            sleep_ms(5);
+        }
     }
     stream.close();
     Ok(())

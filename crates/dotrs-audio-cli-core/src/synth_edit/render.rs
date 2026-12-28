@@ -6,8 +6,8 @@ use dotrs_audio::{
     AdsrConfig, AudioQuota, BiquadConfig, BiquadFilter, BiquadMode, ChipEnvelope,
     ChiptuneSequencer, ChiptuneSynth, EnvelopeCurve, GateLength, Lfo, LfoConfig, LfoWaveform,
     MasterLimiter, MasterLimiterConfig, MixMode, PanLaw, Pitch, SequencerLoopMode, SfxGenerator,
-    SoftClipMode, SongBuilder, SynthPatch, SynthSequencer, SynthVoice, encode_dpcm_1bit,
-    parse_mml_track, quota_to_sequencer_quota, sanitize_samples_f32, semitones_to_freq_ratio,
+    SoftClipMode, SynthPatch, SynthSequencer, SynthVoice, TrackTarget, encode_dpcm_1bit,
+    parse_mml_song, quota_to_sequencer_quota, sanitize_samples_f32, semitones_to_freq_ratio,
     stereo_pan_gains,
 };
 
@@ -21,9 +21,11 @@ use crate::synth_edit::ast::{
 const MML_CHUNK_FRAMES: usize = 512;
 const Q32_ONE: u64 = 1u64 << 32;
 const DPCM_REF_SAMPLES: usize = 256;
+// マルチ小節 MML 楽曲が 30 秒で途中切断されないようプロジェクト全体ミックス上限を 120 秒とする
+const MAX_PROJECT_RENDER_SECS: f32 = 120.0;
 
 fn max_frames_for_rate(sample_rate: u32) -> usize {
-    let by_duration = (sample_rate as u64).saturating_mul(MAX_SYNTH_DURATION_SECS as u64);
+    let by_duration = (sample_rate as u64).saturating_mul(MAX_PROJECT_RENDER_SECS as u64);
     by_duration.min(usize::MAX as u64) as usize
 }
 
@@ -368,6 +370,24 @@ fn render_nes_voice(
     Ok(out)
 }
 
+fn mml_target_header(target: TrackTarget) -> &'static str {
+    match target {
+        TrackTarget::ChiptunePulse1 => "P1",
+        TrackTarget::ChiptunePulse2 => "P2",
+        TrackTarget::ChiptuneTriangle => "TRI",
+        TrackTarget::ChiptuneNoise => "NOISE",
+        TrackTarget::ChiptuneDpcm => "DPCM",
+        TrackTarget::SynthSlot(0) => "S1",
+        TrackTarget::SynthSlot(1) => "S2",
+        TrackTarget::SynthSlot(2) => "S3",
+        TrackTarget::SynthSlot(3) => "S4",
+        TrackTarget::SynthSlot(4) => "S5",
+        TrackTarget::SynthSlot(5) => "S6",
+        TrackTarget::SynthSlot(6) => "S7",
+        TrackTarget::SynthSlot(_) => "S8",
+    }
+}
+
 fn render_mml_voice(
     spec: &MmlVoiceSpec,
     voice_spec: &VoiceSpec,
@@ -375,10 +395,9 @@ fn render_mml_voice(
     quota: &AudioQuota,
 ) -> CliResult<Vec<f32>> {
     let seq_quota = quota_to_sequencer_quota(quota);
-    let track = parse_mml_track(spec.target, &spec.body, &seq_quota)?;
-    let score = SongBuilder::new()
-        .add_compiled_track(track)
-        .compile(&seq_quota)?;
+    // 先頭の t<BPM> / @tempo / @ppqn を欠落させないため parse_mml_song 経由で構築する
+    let full_mml = format!("{}: {}", mml_target_header(spec.target), spec.body);
+    let score = parse_mml_song(&full_mml, &seq_quota)?;
     let max_frames = max_frames_for_rate(sr);
     let mut out = Vec::new();
     let mut scratch = [0.0f32; MML_CHUNK_FRAMES * 2];
@@ -615,7 +634,7 @@ pub fn render_project_mixed(project: &SynthProject, quota: &AudioQuota) -> CliRe
         if end_frame > max_frames {
             return Err(CliError::new(
                 CliErrorKind::QuotaExceeded,
-                format!("MIX: 配置後の総長が上限（{MAX_SYNTH_DURATION_SECS} 秒）を超過しました"),
+                format!("MIX: 配置後の総長が上限（{MAX_PROJECT_RENDER_SECS} 秒）を超過しました"),
             ));
         }
         prev_end_frame = end_frame;
