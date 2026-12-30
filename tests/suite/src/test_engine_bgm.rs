@@ -319,7 +319,7 @@ pub fn test_engine_backend_two_layer_options() -> Result<(), String> {
     Ok(())
 }
 
-pub fn test_default_hardware_buffer_and_korobeiniki_script() -> Result<(), String> {
+pub fn test_default_hardware_buffer_and_multibar_4ch_script() -> Result<(), String> {
     let backend = BackendSettings::new();
     let session = CliSession::new(false);
     check_true(
@@ -331,11 +331,23 @@ pub fn test_default_hardware_buffer_and_korobeiniki_script() -> Result<(), Strin
         ),
     )?;
 
-    let script = include_str!("../../../examples/korobeiniki_synth.txt");
+    // 完全オリジナルの 24 小節（96 拍）・4ch 同時演奏スクリプト（t150 ≒ 38.4 秒 / 48 kHz ≒ 1,843,200 フレーム）
+    let script = "\
+CFG:  rate=48000 ch=2 master=0.85 dac=nonlinear
+MML:  p1 t150 o5 l4 c d e g f e d c e g a g f e d c g f e d c d e f g f e d c2. r4 c d e g f e d c e g a g f e d c g f e d c d e f g f e d c2. r4 c d e g f e d c e g a g f e d c g f e d c d e f g f e d c2. r4
+MIX:  at=0ms vol=0.7 pan=-0.2
+MML:  p2 t150 o4 l4 e f g b a g f e g b >c< b a g f e b a g f e f g a b a g f e2. r4 e f g b a g f e g b >c< b a g f e b a g f e f g a b a g f e2. r4 e f g b a g f e g b >c< b a g f e b a g f e f g a b a g f e2. r4
+MIX:  at=0ms vol=0.55 pan=0.2
+MML:  tri t150 o3 l2 c g a f c g f g c g a f c g f g c g a f c g f g c g a f c g f g c g a f c g f g c g a f c g c1
+MIX:  at=0ms vol=0.8 pan=0.0
+MML:  noise t150 o4 l4 c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r c r
+MIX:  at=0ms vol=0.3 pan=0.0
+END:
+";
     let mut project = SynthProject::new();
     let saw_end = parse_mnemonic_script(script, &mut project)
-        .map_err(|e| format!("korobeiniki_synth.txt パース失敗: {e}"))?;
-    check_true(saw_end, "korobeiniki_synth.txt に END: がありません")?;
+        .map_err(|e| format!("24 小節 4ch スクリプトパース失敗: {e}"))?;
+    check_true(saw_end, "スクリプトに END: がありません")?;
     check_true(
         project.voices.len() == 4,
         &format!("ボイス数が 4 ではありません: {}", project.voices.len()),
@@ -343,7 +355,7 @@ pub fn test_default_hardware_buffer_and_korobeiniki_script() -> Result<(), Strin
 
     let quota = AudioQuota::new();
     let clip = render_project_mixed(&project, &quota)
-        .map_err(|e| format!("korobeiniki_synth.txt レンダリング失敗: {e}"))?;
+        .map_err(|e| format!("24 小節 4ch スクリプトレンダリング失敗: {e}"))?;
     check_true(
         (1_800_000..=1_900_000).contains(&clip.frames),
         &format!(
